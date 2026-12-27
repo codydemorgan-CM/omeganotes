@@ -21,6 +21,7 @@ final class Ui {
         l.setGravity(Gravity.CENTER_VERTICAL);
         l.setBackgroundColor(Color.BLACK);
         int p = dp(c, 24);
+        l.setPadding(p, p, p, p);
         l.setOnApplyWindowInsetsListener((v, w) -> {
             android.graphics.Insets s = w.getInsets(android.view.WindowInsets.Type.systemBars());
             v.setPadding(p, p + s.top, p, p + s.bottom);
