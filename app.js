@@ -458,8 +458,8 @@ function delItem(id) {
   const done = (msg, undo) => { save(); grocList(); toast(msg, 'Undo', () => { undo(); save(); if (tab === 'groc') grocList(); }); };
   el.querySelector('#d1').onclick = () => { close(); const list = S.groc; S.groc = list.filter(x => x !== g); done('Removed from this list', () => { S.groc = list; }); };
   const wipe = () => {
-    const k = pkey(g), w = wmId(g), n = low(g.name), { groc, past } = S, maps = [['prices', k], ['info', k], ['wm', k], ['bought', n]].map(([m, key]) => [S[m], key, S[m][key]]);
-    const gone = past.filter(p => (storeOf(p) === 'Walmart' && p.id === w) || pkey({ brand: p.brand, name: p.name }) === k);
+    const k = pkey(g), w = wmId(g), n = low(g.name), { groc, past } = S, gone = past.filter(p => (storeOf(p) === 'Walmart' && p.id === w) || pkey({ brand: p.brand, name: p.name }) === k);
+    const maps = [['prices', k], ['info', k], ['wm', k], ['bought', n], ...gone.map(p => pkey(pastP(p))).filter(x => x !== k).map(x => ['info', x])].map(([m, key]) => [S[m], key, S[m][key]]);
     S.groc = groc.filter(x => pkey(x) !== k); S.past = past.filter(p => !gone.includes(p)); maps.forEach(([m, key]) => { delete m[key]; });
     // Stop suggesting a past item right away, unless the app comes with it
     gone.forEach(p => { const l = low(p.item) + '|' + low(p.brand); if (KINDS[l] && !PRODUCTS.some(x => x.name === p.name && low(x.brand) === low(p.brand))) KINDS[l] = KINDS[l].filter(x => x !== p.name); });
@@ -684,9 +684,55 @@ function learnPast() {
   if (!Array.isArray(S.past)) S.past = [];
   // Only Walmart orders carry Walmart item numbers and photos
   const wal = S.past.filter(p => storeOf(p) === 'Walmart'), plain = new Set();
-  addProducts(wal.map(p => ({ ...p, img: PIC + p.pic })));
-  wal.forEach(p => { const k = low(p.item); if (!p.brand && !plain.has(k)) { plain.add(k); WALMART[k] = [p.id, p.name]; } });
+  addProducts(wal.map(p => ({ ...p, img: p.pic ? PIC + p.pic : p.img || '' })));
+  // Kinds the app worked out itself (p.found) never decide what a plain item like "Milk" orders
+  wal.forEach(p => { const k = low(p.item); if (!p.brand && !p.found && !plain.has(k)) { plain.add(k); WALMART[k] = [p.id, p.name]; } });
   CATALOG.forEach(c => { c.name = cap(c.name); }); BRANDS = null;
+}
+/* Orders sent to Walmart teach Reorder: anything not in it yet is added. Personal care, medicine and alcohol are left out */
+const NOT_REALLY = /\b(root|ginger|butter) ?beer\b|\bbeer[- ](batter(ed)?|bread|cheese|brats?|bratwurst|mustard)\b|\bwine vinegar\b|\bcooking (wine|sherry)\b|\brum (raisin|cake)\b|\bvodka (pasta )?sauce\b|\bbourbon (barbecue|bbq|chicken|sauce|glaze|vanilla|maple)\b|\b(non-?alcoholic|alcohol[- ]free) (beer|wine)\b|\b(fabric|air) conditioner\b/gi;
+const LEAVE_OUT = new RegExp('\\b(' + [
+  "shampoo|conditioner|(body|face|facial) (wash|scrub|cleanser)|(body|hand|face) (lotion|cream|soap)|bar soap|deodorant|antiperspirant|toothpaste|toothbrush(es)?|mouthwash|dental floss|razors?|shav(e|ing)|sunscreen|makeup|mascara|lipstick|lip balm|chapstick|cologne|perfume|hair (spray|gel|dye|color)|nail polish|tampons?|panty ?liners?|maxi pads?|feminine|condoms?|lubricant",
+  "ibuprofen|acetaminophen|aspirin|naproxen|tylenol|advil|aleve|nyquil|dayquil|mucinex|benadryl|zyrtec|claritin|pepto|antacids?|laxatives?|melatonin|medicine|allergy (relief|tablets|medicine)|cold (and|&) flu|cough (drops?|syrup)|pain relie(f|ver)|lozenges|(multi)?vitamins|multivitamin|supplements?|softgels?|caplets?|capsules|bandages?|band-?aids?|first aid|pregnancy test",
+  "beers?|lager|pale ale|ipa|wines?|champagne|prosecco|vodka|whiske?y|bourbon|tequila|rum|gin|brandy|liquor|hard (seltzer|cider|lemonade|tea)|malt beverage|bud light|budweiser|coors|miller lite|michelob|modelo|white claw|twisted tea"
+].join('|') + ')\\b', 'i');
+const leftOut = t => LEAVE_OUT.test(t.replace(NOT_REALLY, ' '));
+const DEPTS = [
+  ['Household', /foil|batter(y|ies)|bleach|cat |dog |dish|fabric|laundry|detergent|paper|toilet|trash|bags$|wipes|sponge|plates|napkins/],
+  ['Frozen', /frozen|ice|fries|corn dogs|nuggets|waffles|pizza/], ['Snacks', /chips|candy|cookies|crackers|pretzels|popcorn|nuts|jerky|snacks|protein bars/],
+  ['Breakfast', /cereal|granola|oatmeal|pancake/], ['Drinks', /juice|soda|water$|tea$|drinks?$|coffee$|lemonade|shakes|chocolate milk/],
+  ['Dairy and Eggs', /milk|cheese$|butter$|eggs|yogurt|sour cream|creamer|biscuits/], ['Bakery', /bread$|bagels|buns|tortillas|muffins/], ['Deli', /deli|bologna|lunchables|hummus/],
+  ['Meat', /bacon|beef|chicken|ham$|hot dogs|pork|sausage|steak|salmon|shrimp/],
+  ['Produce', /^(apples|avocados|bananas|bell peppers|blueberries|broccoli|carrots|celery|cucumbers|garlic|grapes|green beans|lemons|lettuce|limes|mushrooms|onions|oranges|peaches|pineapple|potatoes|spinach|strawberries|sweet potatoes|tomatoes|watermelon|corn)$/]
+];
+const deptOf = item => (S.past.find(p => sameKind(p.item, item)) || {}).group || (/^(peanut butter|macaroni and cheese|canned|apple ?sauce)/i.test(item) ? 'Pantry' : (DEPTS.find(([, re]) => re.test(low(item))) || [CATALOG.some(c => sameKind(c.name, item)) ? 'Pantry' : 'Other'])[0]);
+// The kind of item is the known one named last: "Peanut Butter Cookies" are cookies
+function kindOf(t) {
+  const w = words(t.split(',')[0]); let top = null;
+  CATALOG.forEach(c => { const k = words(c.name); for (let i = 0; k.length && i + k.length <= w.length; i++) if (k.every((x, j) => w[i + j] === x)) { const end = i + k.length; if (!top || end > top.end || (end === top.end && k.length > top.n)) top = { end, n: k.length, name: c.name }; } });
+  return top ? top.name : '';
+}
+function pastFrom(g) {
+  const i = infoOf(g), title = i.title || (wmStart(g) || [])[1] || '', plain = !g.brand && !g.code; let brand = g.brand || '', name = g.name + (g.size ? ', ' + g.size : '');
+  // A plain "Milk" is saved as the product it was matched to
+  if (plain && title) {
+    name = cap(title); const known = [GV, ...S.past.map(p => p.brand), ...CATALOG.flatMap(c => c.brands)].filter(b => b && low(name).startsWith(low(b) + ' ')).sort((a, b) => b.length - a.length)[0];
+    if (known) { brand = known; name = cap(name.slice(known.length)); }
+  }
+  const typed = g.ask || g.name, item = cap((plain && CATALOG.find(c => sameKind(c.name, typed))?.name) || kindOf(g.name) || kindOf(title) || (words(typed).length < 4 ? typed : 'Other'));
+  return { store: 'Walmart', group: deptOf(item), item, brand, name, id: wmId(g), pic: '', img: okImg(i.img || ''), found: true };
+}
+const inPast = g => S.past.some(p => (storeOf(p) === 'Walmart' && p.id === wmId(g)) || pkey(pastP(p)) === pkey(g));
+// Returns what was added to Reorder
+function learnOrder(l) {
+  const add = [];
+  l.filter(wmId).forEach(g => {
+    if (inPast(g) || add.some(p => p.id === wmId(g)) || leftOut(`${full(g)} ${infoOf(g).title} ${g.ask || ''}`)) return;
+    const p = pastFrom(g), k = pkey(pastP(p)), pic = infoOf(g).pic; if (S.past.concat(add).some(x => pkey(pastP(x)) === k)) return;
+    if (pic && !S.info[k]) S.info[k] = { pic }; add.push(p);
+  });
+  if (add.length) { S.past = add.concat(S.past); learnPast(); }
+  return add;
 }
 async function loadPast(f, then) {
   let l; try {
@@ -822,7 +868,9 @@ const cartUrl = a => 'https://affil.walmart.com/cart/addToCart?items=' + a.map(g
 let wmDraw = null;
 function walmartList() {
   const el = layer(`${bar('Walmart pickup')}<div class="scroll" id="wl"></div>`, { full: true, label: 'Walmart pickup', onclose: () => { wmDraw = null; } });
-  const box = el.querySelector('#wl');
+  const box = el.querySelector('#wl'); let learned = [];
+  // What the order did to Reorder
+  const learnNote = l => { const t = learned.length ? `${learned.length} new ${learned.length === 1 ? 'item' : 'items'} added to Reorder.` : l.length && l.every(g => inPast(g)) ? 'All of these are in Reorder.' : ''; return t ? `<p class="dim" id="ln">${esc(t)}</p>` : ''; };
   const row = (g, end) => `<div class="item ${g.done ? 'done' : ''}">${ckb(g.done, 'gck', g.id, full(g) + ' is in my Walmart cart')}${thumb(g)}<div class="tx"><button data-act="wmatch" data-id="${g.id}" style="width:100%">${esc(full(g))}<small>${[g.done ? `Quantity ${g.qty}` : '', wmId(g) ? esc(infoOf(g).title || (wmStart(g) || [])[1] || '') : ''].filter(Boolean).join(', ')}</small>${pickNote(g)}</button>${g.done ? '' : stepper(g)}</div>${end}</div>`;
   wmDraw = () => {
     const a = S.groc, sent = a.filter(g => g.done), ready = a.filter(g => !g.done && wmId(g)), need = a.filter(g => !g.done && !wmId(g)), sug = ready.filter(g => g.auto).length;
@@ -831,9 +879,9 @@ function walmartList() {
         <p class="dim">You only match an item once. Claude can match them all, or tap Find, share the product from Walmart to OmegaNotes, and it's saved. You can also tap an item to paste its link.</p>
         <button class="btn wide" data-act="checkprices" data-id="pickup">Match with Claude</button>` : ''}
       ${ready.length ? `<h3>Ready</h3>${ready.map(g => row(g, `<span style="color:var(--acct)">${ic('check')}</span>`)).join('')}` : ''}
-      ${sent.length ? `<h3>In my cart</h3>${sent.map(g => row(g, '')).join('')}<button class="btn wide" style="margin-top:14px" id="again">Start over</button>` : ''}
+      ${sent.length ? `<h3>In my cart</h3>${learnNote(sent)}${sent.map(g => row(g, '')).join('')}<button class="btn wide" style="margin-top:14px" id="again">Start over</button>` : ''}
       ${a.length ? '' : '<div class="empty"><b>Nothing to order</b>Add items to your grocery list first.</div>'}`;
-    const c = box.querySelector('#cart'); if (c) c.onclick = () => setTimeout(() => { ready.forEach(g => { g.done = true; }); save(); wmDraw?.(); grocList(); }, 400);
+    const c = box.querySelector('#cart'); if (c) c.onclick = () => { learned = learnOrder([...ready, ...sent]); flush(); setTimeout(() => { ready.forEach(g => { g.done = true; }); save(); wmDraw?.(); grocList(); }, 400); };
     const x = box.querySelector('#again'); if (x) x.onclick = () => { uncheck(sent); save(); wmDraw(); grocList(); };
   };
   wmDraw();
@@ -1131,7 +1179,7 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-act]
 }
 
 /* ---------- updates: load a new version as soon as there is one ---------- */
-const VERSION = '20261228-030000';
+const VERSION = '20261228-040000';
 let checkedAt = 0;
 async function update() {
   if (PREVIEW || !S || Date.now() - checkedAt < 6e4) return; checkedAt = Date.now();
