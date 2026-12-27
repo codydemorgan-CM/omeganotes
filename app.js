@@ -29,6 +29,7 @@ const I = {
   file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v5h4"/>', here: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
   map: '<path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.500 7 12 7 12z"/><circle cx="12" cy="9" r="2.500"/>', copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/>',
   again: '<path d="M20 11a8 8 0 0 0-14.500-4L3 9.500M3 4v5.500h5.500M4 13a8 8 0 0 0 14.500 4l2.500-2.500M21 20v-5.500h-5.500"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', person: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/>', phone: '<path d="M6 3h3l2 5-2.500 1.500a12 12 0 0 0 6 6L16 13l5 2v3a3 3 0 0 1-3 3A15 15 0 0 1 3 6a3 3 0 0 1 3-3z"/>',
   fill: '<path d="M17 17L7 7M7 15V7h8"/>', edit: '<path d="M4 20l1-4L16 5l3 3L8 19z"/>', bag: '<path d="M5 8h14l-1 13H6zM9 8a3 3 0 0 1 6 0"/>'
 };
 const ic = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
@@ -212,17 +213,19 @@ async function pinHere() {
   catch { toast('Location is off. Allow location for this app, then try again.'); }
 }
 const lib = () => window.L ? Promise.resolve() : new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'leaflet.js'; s.onload = ok; s.onerror = no; document.head.append(s); });
-async function pinMap() {
-  close();
+function pinMap() { close(); pickOnMap(addPin); }
+// Hands the chosen spot and its name to whoever asked
+async function pickOnMap(done, name = '', at) {
   const el = layer(`${bar('Set pin on map')}<p class="dim" style="margin:0">${PREVIEW ? 'Streets appear once the app is on GitHub. You can still try placing a pin.' : 'Tap the map to place your pin.'}</p><div id="map"></div><input class="field" id="pl" placeholder="Name this place" aria-label="Name this place" autocomplete="off" style="margin-bottom:10px"><div class="row"><button class="btn" id="me">${ic('here')}My location</button><button class="btn go" id="ok" disabled>Save pin</button></div>`, { full: true, label: 'Set pin on map' });
   try { await lib(); } catch { return toast('The map could not load. Try again.'); }
   if (!el.isConnected) return;
-  const map = L.map(el.querySelector('#map')).setView([35.2, -96.2], 7); let mk;
+  const map = L.map(el.querySelector('#map')).setView(at || [35.2, -96.2], at ? 16 : 7); let mk;
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
   const put = ll => { mk ? mk.setLatLng(ll) : mk = L.marker(ll, { draggable: true, icon: L.divIcon({ className: 'mk', html: ic('map'), iconSize: [44, 44], iconAnchor: [22, 41] }) }).addTo(map); el.querySelector('#ok').disabled = false; };
-  map.on('click', e => put(e.latlng));
+  map.on('click', e => put(e.latlng)); if (at) put(at);
+  el.querySelector('#pl').value = name;
   el.querySelector('#me').onclick = async () => { if (PREVIEW) return toast('Your location works once the app is on GitHub.'); try { const p = await locate(); map.setView(p, 17); put(p); } catch { toast('Location is off. Allow location for this app, then try again.'); } };
-  el.querySelector('#ok').onclick = () => { const { lat, lng } = mk.getLatLng().wrap(), name = el.querySelector('#pl').value.trim() || 'Pinned place'; close(); addPin([lat, lng], name); };
+  el.querySelector('#ok').onclick = () => { const { lat, lng } = mk.getLatLng().wrap(), name = el.querySelector('#pl').value.trim() || 'Pinned place'; close(); done([lat, lng], name); };
 }
 async function openAtt(id) {
   const n = cur, a = n.att.find(x => x.id === id); if (!a) return;
@@ -1047,9 +1050,58 @@ function drawTodo() {
   const l = openList; if (!l) return;
   $('#tn').textContent = l.name;
   const a = l.items.filter(i => !i.done), d = l.items.filter(i => i.done);
-  const row = i => `<div class="item ${i.done ? 'done' : ''}">${ckb(i.done, 'tck', i.id, i.text)}<button class="tx" data-act="tedit" data-id="${i.id}">${esc(i.text)}</button><button class="ib" data-act="tdel" data-id="${i.id}" aria-label="Delete ${esc(i.text)}">${ic('x')}</button></div>`;
+  const row = i => `<div class="item ${i.done ? 'done' : ''}">${ckb(i.done, 'tck', i.id, i.text)}<button class="tx" data-act="tedit" data-id="${i.id}">${esc(i.text)}</button><button class="ib" data-act="tedit" data-id="${i.id}" aria-label="Edit ${esc(i.text)}">${ic('edit')}</button><button class="ib" data-act="tdel" data-id="${i.id}" aria-label="Delete ${esc(i.text)}">${ic('x')}</button>${taskTags(i)}</div>`;
   $('#tl').innerHTML = a.map(row).join('') + (d.length ? `<h3>Completed</h3>${d.map(row).join('')}` : '') || '<div class="empty"><b>Nothing here yet</b>Add your first task above.</div>';
   $('#tb').innerHTML = `<button class="btn" data-act="tclear" ${d.length ? '' : 'disabled'}>Clear completed</button><button class="btn" data-act="trestore" ${l.cleared.length ? '' : 'disabled'}>Restore completed</button>`;
+}
+// Details on a task: day (2026-12-31), from and to (18:00), person, phone, place, and pin [lat, lng]
+const dayOf = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const clock = t => { const [h, m] = t.split(':').map(Number); return [`${h % 12 || 12}${m ? ':' + String(m).padStart(2, '0') : ''}`, h < 12 ? 'AM' : 'PM']; };
+function taskWhen(i) {
+  if (!i.day) return '';
+  const n = new Date(), d = new Date(i.day + 'T12:00'), next = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1);
+  const day = i.day === dayOf(n) ? 'Today' : i.day === dayOf(next) ? 'Tomorrow' : d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', ...(d.getFullYear() !== n.getFullYear() && { year: 'numeric' }) });
+  if (!i.from) return day;
+  const a = clock(i.from), b = i.to && clock(i.to);
+  return `${day}, ${b ? `${a[0]}${a[1] === b[1] ? '' : ' ' + a[1]} to ${b.join(' ')}` : a.join(' ')}`;
+}
+const niceTel = t => { const d = t.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''); return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : t; };
+function taskTags(i) {
+  const w = taskWhen(i), who = [i.person, i.phone && niceTel(i.phone)].filter(Boolean).join(', '), t = [];
+  if (w) t.push(`<span class="tag">${ic('clock')}${esc(w)}</span>`);
+  if (who) t.push(i.phone ? `<a class="tag" href="tel:${esc(i.phone.replace(/[^\d+*#,;]/g, ''))}" aria-label="Call ${esc(who)}">${ic('phone')}${esc(who)}</a>` : `<span class="tag">${ic('person')}${esc(who)}</span>`);
+  if (i.place || i.pin) t.push(`<a class="tag" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(i.pin ? i.pin.join(',') : i.place)}" aria-label="Open ${esc(i.place || 'pinned place')} in Google Maps">${ic('map')}${esc(i.place || 'Pinned place')}</a>`);
+  return t.length ? `<div class="tags">${t.join('')}</div>` : '';
+}
+function editTask(id) {
+  const i = openList.items.find(x => x.id === id); let pin = i.pin;
+  const el = layer(`${bar('Edit task')}<form id="ef" class="scroll"><label class="l">Task<input class="field" id="ex" maxlength="80" autocomplete="off" required></label>
+    <h3>When</h3><label class="l">Day<input class="field" id="ed" type="date"></label><div class="two"><label class="l">Starts<input class="field" id="e1" type="time"></label><label class="l">Ends (optional)<input class="field" id="e2" type="time"></label></div>
+    <h3>Who</h3><label class="l">Person<input class="field" id="ep" maxlength="60" autocomplete="off"></label><label class="l">Phone number<input class="field" id="en" type="tel" maxlength="30" autocomplete="off"></label>${navigator.contacts?.select ? `<button type="button" class="btn wide" id="ec">${ic('person')}Choose from my contacts</button>` : ''}
+    <h3>Where</h3><label class="l">Place or address<input class="field" id="ew" maxlength="120" autocomplete="off"></label><div class="row"><button type="button" class="btn" id="eh">${ic('here')}My location</button><button type="button" class="btn" id="em">${ic('map')}Set pin on map</button></div><div id="eq"></div></form>
+    <button class="btn go wide" form="ef" style="margin-top:10px">Save</button>`, { full: true, label: 'Edit task' });
+  const f = s => el.querySelector(s), pinned = () => {
+    f('#eq').innerHTML = pin ? `<div class="pr"><span class="dim">A map pin is set. Tapping the place opens the pin.</span><button type="button" class="btn">Remove pin</button></div>` : '';
+    if (pin) f('#eq button').onclick = () => { pin = null; pinned(); };
+  };
+  const at = (p, name) => { if (!el.isConnected) return; pin = p; if (!f('#ew').value.trim() || name) f('#ew').value = name || 'My location'; pinned(); };
+  [['#ex', i.text], ['#ed', i.day], ['#e1', i.from], ['#e2', i.to], ['#ep', i.person], ['#en', i.phone], ['#ew', i.place]].forEach(([k, v]) => { f(k).value = v || ''; });
+  pinned();
+  // A time with no day means today
+  f('#e1').onchange = () => { if (f('#e1').value && !f('#ed').value) f('#ed').value = dayOf(); };
+  f('#eh').onclick = async () => { if (PREVIEW) return toast('Your location works once the app is on GitHub.'); toast('Finding your location'); try { at(await locate(), pin ? 'My location' : ''); $('#toast').hidden = true; } catch { toast('Location is off. Allow location for this app, then try again.'); } };
+  f('#em').onclick = () => pickOnMap(at, f('#ew').value.trim(), pin);
+  if (f('#ec')) f('#ec').onclick = async () => {
+    try { const [c] = await navigator.contacts.select(['name', 'tel']); if (!c) return; f('#ep').value = c.name?.[0] || ''; f('#en').value = c.tel?.[0] || ''; }
+    catch { toast('Your contacts could not be opened. You can type the name and number.'); }
+  };
+  f('#ef').onsubmit = e => {
+    e.preventDefault(); const v = k => f(k).value.trim(), from = v('#e1'), to = v('#e2'); if (!v('#ex')) return;
+    if (to && !from) return toast('Add a start time too.');
+    Object.assign(i, { text: v('#ex'), day: v('#ed') || (from ? dayOf() : ''), from, to: to === from ? '' : to, person: v('#ep'), phone: v('#en'), place: v('#ew'), pin });
+    for (const k of ['day', 'from', 'to', 'person', 'phone', 'place', 'pin']) if (!i[k]) delete i[k];
+    save(); close(); drawTodo();
+  };
 }
 function restore() {
   const l = openList, mid = new Date(); mid.setHours(0, 0, 0, 0);
@@ -1068,7 +1120,7 @@ function restore() {
   el.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.r) { r = +b.dataset.r; draw(); } else if (b.dataset.b) { back = b.dataset.b === '1'; draw(); }
-    else if (b.id === 'ok') { const h = since(r); l.cleared = l.cleared.filter(c => !h.includes(c)); l.items.push(...h.map(c => ({ id: c.id, text: c.text, done: back }))); save(); close(); drawTodo(); toast(`${h.length} ${h.length === 1 ? 'task' : 'tasks'} restored`); }
+    else if (b.id === 'ok') { const h = since(r); l.cleared = l.cleared.filter(c => !h.includes(c)); l.items.push(...h.map(({ at, ...c }) => ({ ...c, done: back }))); save(); close(); drawTodo(); toast(`${h.length} ${h.length === 1 ? 'task' : 'tasks'} restored`); }
   });
 }
 
@@ -1200,7 +1252,7 @@ addEventListener('pagehide', () => S && saveT && flush());
 /* ---------- taps ---------- */
 const ACT = {
   close, settings, speak, tab: id => { tab = id; gq = ''; $('#main').scrollTop = 0; render(); },
-  newnote: () => editNote(), note: editNote, pinnote: () => { cur.pin = !cur.pin; save(); pinState(); toast(cur.pin ? 'Pinned to top' : 'Unpinned'); }, delnote: delNote, addinfo: addInfo, pinhere: pinHere, pinmap: pinMap, att: openAtt,
+  newnote: () => editNote(), note: editNote, pinnote: () => { cur.pin = !cur.pin; save(); pinState(); toast(cur.pin ? 'Pinned to top' : 'Unpinned'); }, delnote: delNote, addinfo: addInfo, pinhere: pinHere, pinmap: () => pinMap(), att: openAtt,
   accept: () => accept(), acceptname: accept, plain: addPlain, brand: (b, t) => openBrand(t.dataset.item, b), prod: id => openProd(hits[id]),
   gck: id => { const g = S.groc.find(x => x.id === id); g.done = !g.done; save(); grocList(); wmDraw?.(); }, gopen: id => { const g = S.groc.find(x => x.id === id); openProd(g, g); },
   gdel: delItem,
@@ -1210,9 +1262,9 @@ const ACT = {
   renlist: () => askText('Rename list', openList.name, 'Save', v => { openList.name = v; save(); drawTodo(); }),
   dellist: () => { const l = openList; ask('Delete this list?', `"${l.name}" and its tasks will be deleted.`, 'Delete', () => { close(); const i = S.lists.indexOf(l); S.lists.splice(i, 1); save(); viewTodo(); toast('List deleted', 'Undo', () => { S.lists.splice(i, 0, l); save(); if (tab === 'todo') viewTodo(); }); }, true); },
   tck: id => { const i = openList.items.find(x => x.id === id); i.done = !i.done; save(); drawTodo(); },
-  tedit: id => { const i = openList.items.find(x => x.id === id); askText('Edit task', i.text, 'Save', v => { i.text = v; save(); drawTodo(); }); },
+  tedit: editTask,
   tdel: id => { const l = openList, k = l.items.findIndex(x => x.id === id), [i] = l.items.splice(k, 1); save(); drawTodo(); toast('Task deleted', 'Undo', () => { l.items.splice(k, 0, i); save(); if (openList === l) drawTodo(); }); },
-  tclear: () => { const d = openList.items.filter(i => i.done), at = Date.now(); openList.items = openList.items.filter(i => !i.done); openList.cleared.unshift(...d.map(i => ({ id: i.id, text: i.text, at }))); save(); drawTodo(); toast(`${d.length} ${d.length === 1 ? 'task' : 'tasks'} cleared`); }, trestore: restore,
+  tclear: () => { const d = openList.items.filter(i => i.done), at = Date.now(); openList.items = openList.items.filter(i => !i.done); openList.cleared.unshift(...d.map(({ done, ...i }) => ({ ...i, at }))); save(); drawTodo(); toast(`${d.length} ${d.length === 1 ? 'task' : 'tasks'} cleared`); }, trestore: restore,
   theme: id => { if (+id === 9) { custom(); return; } S.set.theme = +id; save(); paint(); drawSet(); }, mode: id => { S.set.mode = id; save(); paint(); drawSet(); }, lock: toggleLock, lockmin: id => { S.set.lock.min = +id; save(); drawSet(); }, backup
 };
 document.addEventListener('click', e => {
@@ -1237,7 +1289,7 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-act]
 }
 
 /* ---------- updates: load a new version as soon as there is one ---------- */
-const VERSION = '20261228-040000';
+const VERSION = '20261228-050000';
 let checkedAt = 0;
 async function update() {
   if (PREVIEW || !S || Date.now() - checkedAt < 6e4) return; checkedAt = Date.now();
