@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.omeganotes.alarms" android:versionCode="1" android:versionName="1.0">
+    <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.VIBRATE"/>
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
+    <!-- Finds the installed OmegaNotes. This app has no internet permission. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <category android:name="android.intent.category.BROWSABLE"/>
+            <data android:scheme="https" android:host="codydemorgan-cm.github.io" android:path="/omeganotes/"/>
+        </intent>
+        <package android:name="com.android.chrome"/>
+    </queries>
+    <application android:label="OmegaNotes" android:icon="@mipmap/icon" android:allowBackup="false" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+        <!-- The home screen icon: opens OmegaNotes and passes along what was marked Done -->
+        <activity android:name=".OpenActivity" android:exported="true" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts"/>
+        </activity>
+        <activity android:name=".MainActivity" android:exported="true" android:label="Alarm settings"/>
+        <!-- OmegaNotes sends its whole list of alarms here -->
+        <activity android:name=".SetActivity" android:exported="true" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="omeganotes-alarm" android:host="set"/>
+            </intent-filter>
+        </activity>
+        <activity android:name=".RingActivity" android:exported="false" android:directBootAware="true" android:excludeFromRecents="true" android:launchMode="singleInstance" android:taskAffinity="" android:showWhenLocked="true" android:turnScreenOn="true"/>
+        <receiver android:name=".AlarmReceiver" android:exported="false" android:directBootAware="true"/>
+        <receiver android:name=".BootReceiver" android:exported="true" android:directBootAware="true">
+            <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.intent.action.TIME_SET"/>
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>
