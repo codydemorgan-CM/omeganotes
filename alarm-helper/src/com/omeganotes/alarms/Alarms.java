@@ -11,6 +11,7 @@ import android.content.SharedPreferences;
 import android.media.AudioAttributes;
 import android.media.RingtoneManager;
 import android.net.Uri;
+import android.service.notification.StatusBarNotification;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -163,12 +164,14 @@ final class Alarms {
         return b.toString();
     }
 
-    /** After a restart or a clock change. Anything missed rings right away. */
+    /** After a restart, a clock change or a look at the settings. Anything missed rings right away. */
     static void restoreAll(Context c) {
         long now = System.currentTimeMillis(), late = now + 3000;
+        Set<String> ringing = new HashSet<>();
+        for (StatusBarNotification n : c.getSystemService(NotificationManager.class).getActiveNotifications()) ringing.add(n.getTag());
         for (String id : ids(c)) {
             JSONObject r = get(c, id);
-            if (!waiting(r)) continue;
+            if (!waiting(r) || (ringing.contains(id) && r.optLong("next") <= now)) continue;
             long next = r.optLong("next");
             if (next <= now) { next = late; late += 3000; }
             schedule(c, id, next);

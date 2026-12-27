@@ -17,7 +17,7 @@ public class OpenActivity extends Activity {
         SharedPreferences p = getSharedPreferences("setup", MODE_PRIVATE);
         if (!p.getBoolean("seen", false)) {
             p.edit().putBoolean("seen", true).apply();
-            startActivity(new Intent(this, MainActivity.class));
+            startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             finish();
             return;
         }

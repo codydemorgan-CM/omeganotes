@@ -40,7 +40,7 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 34 && !nm.canUseFullScreenIntent()) { ok = false; Ui.button(l, "Allow full screen alarms", true, () -> startActivity(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, me))); }
         if (!getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName())) { ok = false; Ui.button(l, "Keep alarms on during battery saving", true, () -> startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, me))); }
         if (ok) Ui.text(l, "Everything is allowed. You're set.", 17, 0xFF1F8FFF);
-        Ui.button(l, "Open OmegaNotes", ok, () -> { startActivity(new Intent(this, OpenActivity.class)); finish(); });
+        Ui.button(l, "Open OmegaNotes", ok, () -> { startActivity(new Intent(this, OpenActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finish(); });
         Ui.button(l, "Test alarm in 15 seconds", false, this::test);
         Ui.text(l, "Coming up", 17, 0xFFA5ABB3);
         int n = 0;
