@@ -1,6 +1,6 @@
 // Keeps OmegaNotes working without signal. Tries the newest version first, then the saved copy.
 const CACHE = 'omeganotes';
-const FILES = ['./', 'index.html', 'app.js', 'data.js', 'shot.js', 'voice.js', 'leaflet.js', 'leaflet.css', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+const FILES = ['./', 'index.html', 'app.js', 'data.js', 'shot.js', 'order.js', 'voice.js', 'leaflet.js', 'leaflet.css', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
 });
@@ -15,10 +15,10 @@ self.addEventListener('fetch', e => {
     }));
     return;
   }
-  // Something shared to the app: a screenshot waits here until the app opens, and a link goes along in the address
+  // Something shared to the app: a screenshot or recording waits here until the app opens, and a link goes along in the address
   if (e.request.method === 'POST' && url.origin === location.origin) {
     e.respondWith((async () => {
-      const d = await e.request.formData(), f = d.getAll('shot').find(x => x instanceof File && x.type.startsWith('image/')), to = new URL('./', location.href);
+      const d = await e.request.formData(), f = d.getAll('shot').find(x => x instanceof File && /^(image|video)\//.test(x.type)), to = new URL('./', location.href);
       if (f) { await (await caches.open(CACHE + '-shot')).put('shot', new Response(f, { headers: { 'Content-Type': f.type } })); to.search = '?shot=1'; }
       else for (const k of ['title', 'text', 'url']) if (d.get(k)) to.searchParams.set(k, d.get(k));
       return Response.redirect(to, 303);
