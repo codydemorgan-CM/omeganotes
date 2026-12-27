@@ -29,7 +29,7 @@ const I = {
   file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v5h4"/>', here: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
   map: '<path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.500 7 12 7 12z"/><circle cx="12" cy="9" r="2.500"/>', copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/>',
   again: '<path d="M20 11a8 8 0 0 0-14.500-4L3 9.500M3 4v5.500h5.500M4 13a8 8 0 0 0 14.500 4l2.500-2.500M21 20v-5.500h-5.500"/>',
-  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', person: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/>', phone: '<path d="M6 3h3l2 5-2.500 1.500a12 12 0 0 0 6 6L16 13l5 2v3a3 3 0 0 1-3 3A15 15 0 0 1 3 6a3 3 0 0 1 3-3z"/>',
+  bell: '<path d="M6 17v-6a6 6 0 0 1 12 0v6l2 1H4zM10 21h4"/>', clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', person: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/>', phone: '<path d="M6 3h3l2 5-2.500 1.500a12 12 0 0 0 6 6L16 13l5 2v3a3 3 0 0 1-3 3A15 15 0 0 1 3 6a3 3 0 0 1 3-3z"/>',
   fill: '<path d="M17 17L7 7M7 15V7h8"/>', edit: '<path d="M4 20l1-4L16 5l3 3L8 19z"/>', bag: '<path d="M5 8h14l-1 13H6zM9 8a3 3 0 0 1 6 0"/>'
 };
 const ic = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
@@ -1066,9 +1066,37 @@ function taskWhen(i) {
   return `${day}, ${b ? `${a[0]}${a[1] === b[1] ? '' : ' ' + a[1]} to ${b.join(' ')}` : a.join(' ')}`;
 }
 const niceTel = t => { const d = t.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''); return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : t; };
+/* Alarms: the phone's OmegaNotes helper does the ringing. It gets the whole list each time something changes */
+const ALARMS = [['', 'No alarm'], [0, 'When it starts'], [10, '10 minutes before'], [30, '30 minutes before'], [60, '1 hour before'], [1440, '1 day before']];
+const alarmAt = i => i.alarm === undefined || !i.day || !i.from ? 0 : +new Date(`${i.day}T${i.from}`) - i.alarm * 6e4;
+const alarmText = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+async function sendAlarms(again) {
+  const l = S.lists.flatMap(l => l.items).filter(i => !i.done && alarmAt(i)).map(i => ({ id: i.id, text: i.text, sub: [taskWhen(i).replace(/^(Today|Tomorrow), /, ''), i.place].filter(Boolean).join(', '), at: alarmAt(i) }));
+  const key = JSON.stringify(l.map(({ sub, ...x }) => x)); if (PREVIEW || (!again && key === (S.alarms || '[]'))) return;
+  S.alarms = key; await flush();
+  // Without the helper, Chrome opens the fallback address, which explains how to get it
+  location.href = `intent://set?d=${encodeURIComponent(JSON.stringify(l))}#Intent;scheme=omeganotes-alarm;package=com.omeganotes.alarms;S.browser_fallback_url=${encodeURIComponent(new URL('./?helper=1', location.href))};end`;
+}
+function getHelper() {
+  S.alarms = ''; save();
+  const el = layer(`<h2>Get the alarm helper</h2><p>Alarms need a small app on your phone, so they can ring while OmegaNotes is closed. Your to-do is saved.</p><a class="btn go wide" href="omeganotes-alarms.apk" download>1. Download the helper</a><p class="dim">Open the download and install it. If your phone blocks it, turn off Auto Blocker in Settings, Security and privacy, then turn it back on after.</p><button class="btn wide" id="hs">2. It's installed, set my alarms</button>`, { label: 'Get the alarm helper' });
+  el.querySelector('#hs').onclick = () => { close(); sendAlarms(true); };
+}
+// Done was tapped on an alarm: id.time pairs. Each one counts once, so a to-do they bring back stays
+function alarmsDone(q) {
+  const had = S.rang || [], names = [];
+  q.split(',').forEach(k => {
+    const [id, at] = k.split('.'); if (!id || had.includes(k)) return; had.push(k);
+    const l = S.lists.find(l => l.items.some(i => i.id === id)), i = l?.items.find(i => i.id === id); if (!i || alarmAt(i) !== +at) return;
+    l.items = l.items.filter(x => x !== i); const { done, ...rest } = i; l.cleared.unshift({ ...rest, at: Date.now() }); names.push(i.text);
+  });
+  S.rang = had.slice(-50); save();
+  if (names.length) { if (tab === 'todo') viewTodo(); toast(names.length > 1 ? `${names.length} to-dos done and cleared` : `"${names[0]}" done and cleared`); }
+}
 function taskTags(i) {
   const w = taskWhen(i), who = [i.person, i.phone && niceTel(i.phone)].filter(Boolean).join(', '), t = [];
   if (w) t.push(`<span class="tag">${ic('clock')}${esc(w)}</span>`);
+  if (alarmAt(i) && !i.done) t.push(`<span class="tag">${ic('bell')}Alarm ${esc(alarmText(alarmAt(i)))}${i.alarm === 1440 ? ' the day before' : ''}</span>`);
   if (who) t.push(i.phone ? `<a class="tag" href="tel:${esc(i.phone.replace(/[^\d+*#,;]/g, ''))}" aria-label="Call ${esc(who)}">${ic('phone')}${esc(who)}</a>` : `<span class="tag">${ic('person')}${esc(who)}</span>`);
   if (i.place || i.pin) t.push(`<a class="tag" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(i.pin ? i.pin.join(',') : i.place)}" aria-label="Open ${esc(i.place || 'pinned place')} in Google Maps">${ic('map')}${esc(i.place || 'Pinned place')}</a>`);
   return t.length ? `<div class="tags">${t.join('')}</div>` : '';
@@ -1076,7 +1104,7 @@ function taskTags(i) {
 function editTask(id) {
   const i = openList.items.find(x => x.id === id); let pin = i.pin;
   const el = layer(`${bar('Edit task')}<form id="ef" class="scroll"><label class="l">Task<input class="field" id="ex" maxlength="80" autocomplete="off" required></label>
-    <h3>When</h3><label class="l">Day<input class="field" id="ed" type="date"></label><div class="two"><label class="l">Starts<input class="field" id="e1" type="time"></label><label class="l">Ends (optional)<input class="field" id="e2" type="time"></label></div>
+    <h3>When</h3><label class="l">Day<input class="field" id="ed" type="date"></label><div class="two"><label class="l">Starts<input class="field" id="e1" type="time"></label><label class="l">Ends (optional)<input class="field" id="e2" type="time"></label></div><label class="l">Alarm<select class="field" id="ea">${ALARMS.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select></label>
     <h3>Who</h3><label class="l">Person<input class="field" id="ep" maxlength="60" autocomplete="off"></label><label class="l">Phone number<input class="field" id="en" type="tel" maxlength="30" autocomplete="off"></label>${navigator.contacts?.select ? `<button type="button" class="btn wide" id="ec">${ic('person')}Choose from my contacts</button>` : ''}
     <h3>Where</h3><label class="l">Place or address<input class="field" id="ew" maxlength="120" autocomplete="off"></label><div class="row"><button type="button" class="btn" id="eh">${ic('here')}My location</button><button type="button" class="btn" id="em">${ic('map')}Set pin on map</button></div><div id="eq"></div></form>
     <button class="btn go wide" form="ef" style="margin-top:10px">Save</button>`, { full: true, label: 'Edit task' });
@@ -1086,7 +1114,7 @@ function editTask(id) {
   };
   const at = (p, name) => { if (!el.isConnected) return; pin = p; if (!f('#ew').value.trim() || name) f('#ew').value = name || 'My location'; pinned(); };
   [['#ex', i.text], ['#ed', i.day], ['#e1', i.from], ['#e2', i.to], ['#ep', i.person], ['#en', i.phone], ['#ew', i.place]].forEach(([k, v]) => { f(k).value = v || ''; });
-  pinned();
+  f('#ea').value = i.alarm ?? ''; pinned();
   // A time with no day means today
   f('#e1').onchange = () => { if (f('#e1').value && !f('#ed').value) f('#ed').value = dayOf(); };
   f('#eh').onclick = async () => { if (PREVIEW) return toast('Your location works once the app is on GitHub.'); toast('Finding your location'); try { at(await locate(), pin ? 'My location' : ''); $('#toast').hidden = true; } catch { toast('Location is off. Allow location for this app, then try again.'); } };
@@ -1098,9 +1126,12 @@ function editTask(id) {
   f('#ef').onsubmit = e => {
     e.preventDefault(); const v = k => f(k).value.trim(), from = v('#e1'), to = v('#e2'); if (!v('#ex')) return;
     if (to && !from) return toast('Add a start time too.');
-    Object.assign(i, { text: v('#ex'), day: v('#ed') || (from ? dayOf() : ''), from, to: to === from ? '' : to, person: v('#ep'), phone: v('#en'), place: v('#ew'), pin });
+    const alarm = v('#ea') === '' ? undefined : +v('#ea'), day = v('#ed') || dayOf(), at = alarmAt({ alarm, day, from });
+    if (alarm !== undefined && !from) return toast('Pick a start time for the alarm.');
+    if (at && at !== alarmAt(i) && at <= Date.now()) return toast('That alarm time has already passed.');
+    Object.assign(i, { text: v('#ex'), day: v('#ed') || (from ? dayOf() : ''), from, to: to === from ? '' : to, person: v('#ep'), phone: v('#en'), place: v('#ew'), pin, alarm }); if (alarm === undefined) delete i.alarm;
     for (const k of ['day', 'from', 'to', 'person', 'phone', 'place', 'pin']) if (!i[k]) delete i[k];
-    save(); close(); drawTodo();
+    save(); close(); drawTodo(); if (at) toast(`Alarm set for ${when(at) === alarmText(at) ? '' : when(at) + ', '}${alarmText(at)}`); sendAlarms();
   };
 }
 function restore() {
@@ -1120,7 +1151,7 @@ function restore() {
   el.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.r) { r = +b.dataset.r; draw(); } else if (b.dataset.b) { back = b.dataset.b === '1'; draw(); }
-    else if (b.id === 'ok') { const h = since(r); l.cleared = l.cleared.filter(c => !h.includes(c)); l.items.push(...h.map(({ at, ...c }) => ({ ...c, done: back }))); save(); close(); drawTodo(); toast(`${h.length} ${h.length === 1 ? 'task' : 'tasks'} restored`); }
+    else if (b.id === 'ok') { const h = since(r); l.cleared = l.cleared.filter(c => !h.includes(c)); l.items.push(...h.map(({ at, ...c }) => ({ ...c, done: back }))); save(); close(); drawTodo(); toast(`${h.length} ${h.length === 1 ? 'task' : 'tasks'} restored`); sendAlarms(); }
   });
 }
 
@@ -1260,10 +1291,10 @@ const ACT = {
   checkprices: checkPrices, shots: shotSetup, walmart: walmartList, reorder: () => reorderList(), wmatch: wmMatch, 
   newlist: () => askText('Name your list', '', 'Create', v => { const l = { id: uid(), name: v, items: [], cleared: [] }; S.lists.push(l); save(); viewTodo(); openTodo(l.id); }), list: openTodo,
   renlist: () => askText('Rename list', openList.name, 'Save', v => { openList.name = v; save(); drawTodo(); }),
-  dellist: () => { const l = openList; ask('Delete this list?', `"${l.name}" and its tasks will be deleted.`, 'Delete', () => { close(); const i = S.lists.indexOf(l); S.lists.splice(i, 1); save(); viewTodo(); toast('List deleted', 'Undo', () => { S.lists.splice(i, 0, l); save(); if (tab === 'todo') viewTodo(); }); }, true); },
-  tck: id => { const i = openList.items.find(x => x.id === id); i.done = !i.done; save(); drawTodo(); },
+  dellist: () => { const l = openList; ask('Delete this list?', `"${l.name}" and its tasks will be deleted.`, 'Delete', () => { close(); const i = S.lists.indexOf(l); S.lists.splice(i, 1); save(); viewTodo(); sendAlarms(); toast('List deleted', 'Undo', () => { S.lists.splice(i, 0, l); save(); if (tab === 'todo') viewTodo(); sendAlarms(); }); }, true); },
+  tck: id => { const i = openList.items.find(x => x.id === id); i.done = !i.done; save(); drawTodo(); sendAlarms(); },
   tedit: editTask,
-  tdel: id => { const l = openList, k = l.items.findIndex(x => x.id === id), [i] = l.items.splice(k, 1); save(); drawTodo(); toast('Task deleted', 'Undo', () => { l.items.splice(k, 0, i); save(); if (openList === l) drawTodo(); }); },
+  tdel: id => { const l = openList, k = l.items.findIndex(x => x.id === id), [i] = l.items.splice(k, 1); save(); drawTodo(); sendAlarms(); toast('Task deleted', 'Undo', () => { l.items.splice(k, 0, i); save(); if (openList === l) drawTodo(); sendAlarms(); }); },
   tclear: () => { const d = openList.items.filter(i => i.done), at = Date.now(); openList.items = openList.items.filter(i => !i.done); openList.cleared.unshift(...d.map(({ done, ...i }) => ({ ...i, at }))); save(); drawTodo(); toast(`${d.length} ${d.length === 1 ? 'task' : 'tasks'} cleared`); }, trestore: restore,
   theme: id => { if (+id === 9) { custom(); return; } S.set.theme = +id; save(); paint(); drawSet(); }, mode: id => { S.set.mode = id; save(); paint(); drawSet(); }, lock: toggleLock, lockmin: id => { S.set.lock.min = +id; save(); drawSet(); }, backup
 };
@@ -1289,7 +1320,7 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-act]
 }
 
 /* ---------- updates: load a new version as soon as there is one ---------- */
-const VERSION = '20261228-050000';
+const VERSION = '20261228-060000';
 let checkedAt = 0;
 async function update() {
   if (PREVIEW || !S || Date.now() - checkedAt < 6e4) return; checkedAt = Date.now();
@@ -1325,10 +1356,11 @@ function sample() {
   delete S.set.mic; learnPast(); S.groc.forEach(g => { g.name = cap(g.name); }); autoPicks();
   for (const k in S.info) if (S.info[k].title && notName(S.info[k].title)) delete S.info[k].title;
   if (!S.seeded) { S.seeded = 1; if (!S.prices.bread) S.prices.bread = [{ price: 1.52, store: 'Walmart', at: +new Date(2026, 11, 27, 9, 16) }]; save(); }
-  const from = new URLSearchParams(location.search), voice = from.has('voice'), shot = from.has('shot');
-  if (voice || shot) history.replaceState(history.state, '', location.pathname);
+  const from = new URLSearchParams(location.search), voice = from.has('voice'), shot = from.has('shot'), rang = from.get('done'), helper = from.has('helper');
+  if (voice || shot || helper || rang !== null) history.replaceState(history.state, '', location.pathname);
   tab = order()[0]; paint(); render(); sharedIn(); lockNow(); if (shot) sharedShot(); else lookForShot();
-  if (voice) micOnOpen();
+  if (rang) alarmsDone(rang);
+  if (voice) micOnOpen(); else if (helper) getHelper();
   setTimeout(update, 800);
   if (!PREVIEW) { navigator.serviceWorker?.register('sw.js').catch(() => {}); navigator.storage?.persist?.().catch(() => {}); if (!db) toast('Saving is blocked in this browser. Turn off private browsing.'); }
 })();
